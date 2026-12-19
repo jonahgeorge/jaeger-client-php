@@ -163,6 +163,10 @@ class Tracer implements OTTracer
         }
 
         $parent = $this->getParentSpanContext($options);
+        if ($parent === null && !$options->shouldIgnoreActiveSpan()) {
+            $parent = $this->getActiveSpanContext();
+        }
+
         $tags = $options->getTags();
 
         $rpcServer = ($tags[SPAN_KIND] ?? null) == SPAN_KIND_RPC_SERVER;
@@ -325,11 +329,6 @@ class Tracer implements OTTracer
             $options = StartSpanOptions::create($options);
         }
 
-        if (!$this->getParentSpanContext($options) && $this->getActiveSpan() !== null) {
-            $parent = $this->getActiveSpan()->getContext();
-            $options = $options->withParent($parent);
-        }
-
         $span = $this->startSpan($operationName, $options);
         $scope = $this->scopeManager->activate($span, $options->shouldFinishSpanOnClose());
 
@@ -352,6 +351,24 @@ class Tracer implements OTTracer
         }
 
         return null;
+    }
+
+    /**
+     * Gets the span context of the active span (if any) to be used as implicit parent.
+     *
+     * @return SpanContext|null
+     */
+    private function getActiveSpanContext()
+    {
+        $activeSpan = $this->getActiveSpan();
+        if ($activeSpan === null) {
+            return null;
+        }
+
+        $spanContext = $activeSpan->getContext();
+
+        // A foreign span context carries no Jaeger ids, so it cannot be used as parent.
+        return $spanContext instanceof SpanContext ? $spanContext : null;
     }
 
     /**
